@@ -1,21 +1,20 @@
-
 import SwiftUI
 
 struct ContentView: View {
 
     @State private var searchText = ""
     @State private var selectedGenre = "All"
+    @State private var movies: [Movie] = []
+    @State private var errorMessage = ""
+    @State private var watchlist: [Movie] = []
+
+    let service = MovieService()
 
     let genres = ["All", "Action", "Comedy", "Horror", "Romance", "Drama"]
 
-    let movies = [
-        "The Dark Knight",
-        "The Hangover",
-        "The Conjuring",
-        "The Notebook"
-    ]
-
     var body: some View {
+        
+        TabView {
 
         ZStack {
             Color.black
@@ -24,7 +23,6 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 25) {
 
-                    // App name
                     Text("MovieNight 🍿")
                         .font(.largeTitle)
                         .fontWeight(.bold)
@@ -34,10 +32,19 @@ struct ContentView: View {
                         .foregroundColor(.gray)
 
                     // Search bar
-                    TextField("Search movies...", text: $searchText)
-                        .padding()
-                        .background(Color.white)
-                        .cornerRadius(10)
+                    HStack {
+                        TextField("Search movies...", text: $searchText)
+                            .padding()
+                            .background(Color.white)
+                            .cornerRadius(10)
+
+                        Button("Search") {
+                            Task {
+                                await searchMovies()
+                            }
+                        }
+                        .foregroundColor(.orange)
+                    }
 
                     // Genres
                     Text("Choose a Genre")
@@ -48,9 +55,12 @@ struct ContentView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
                             ForEach(genres, id: \.self) { genre in
-
                                 Button {
                                     selectedGenre = genre
+
+                                    Task {
+                                        await loadGenre(genre)
+                                    }
                                 } label: {
                                     Text(genre)
                                         .padding()
@@ -68,22 +78,45 @@ struct ContentView: View {
                         .bold()
                         .foregroundColor(.white)
 
-                    ForEach(movies.filter {
-                        searchText.isEmpty || $0.localizedCaseInsensitiveContains(searchText)
-                    }, id: \.self) { movie in
+                    if !errorMessage.isEmpty {
+                        Text(errorMessage)
+                            .foregroundColor(.red)
+                    }
 
+                    ForEach(movies) { movie in
                         HStack {
-                            Image(systemName: "film")
-                                .font(.largeTitle)
-                                .foregroundColor(.orange)
+                            AsyncImage(url: URL(string: "https://image.tmdb.org/t/p/w200\(movie.poster_path ?? "")")) { image in
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            } placeholder: {
+                                Image(systemName: "film")
+                                    .foregroundColor(.orange)
+                            }
+                            .frame(width: 80, height: 110)
+                            .cornerRadius(8)
 
-                            Text(movie)
-                                .foregroundColor(.white)
+                            VStack(alignment: .leading) {
+                                Text(movie.title)
+                                    .foregroundColor(.white)
+                                    .fontWeight(.bold)
+
+                                Text(movie.release_date)
+                                    .foregroundColor(.gray)
+                                    .font(.caption)
+                            }
 
                             Spacer()
 
                             Button {
-                                // We will add watchlist later
+                                Task {
+                                    do {
+                                        try await service.saveMovie(movie)
+                                        await loadWatchlist()
+                                    } catch {
+                                        errorMessage = "Could not save movie."
+                                    }
+                                }
                             } label: {
                                 Image(systemName: "plus.circle")
                                     .foregroundColor(.orange)
@@ -95,24 +128,81 @@ struct ContentView: View {
                         .cornerRadius(10)
                     }
 
-                    // Random movie button
-                    Button {
-                        // We will add random movie picker later
-                    } label: {
-                        Text("Pick a Random Movie 🎲")
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.orange)
-                            .cornerRadius(12)
-                    }
                 }
                 .padding()
             }
         }
+        .task {
+            await loadMovies()
+            await loadWatchlist()
+        }
+        .tabItem {
+            Label("Discover", systemImage: "film")
+        }
+
+        WatchlistView()
+            .tabItem {
+                Label("My Watchlist", systemImage: "heart")
+            }
+            RandomMovieView()
+                .tabItem {
+                    Label("Random Picker", systemImage: "dice")
+                }
+    }
+    }
+
+    // Get popular movies
+    func loadMovies() async {
+        do {
+            movies = try await service.getMovies()
+            errorMessage = ""
+        } catch {
+            errorMessage = "Could not load movies."
+        }
+    }
+
+    // Search movies
+    func searchMovies() async {
+        do {
+            movies = try await service.searchMovies(name: searchText)
+            errorMessage = ""
+        } catch {
+            errorMessage = "Search failed."
+        }
+    }
+
+    // Get movies by genre
+    func loadGenre(_ genre: String) async {
+
+        let genreIDs = [
+            "Action": 28,
+            "Comedy": 35,
+            "Horror": 27,
+            "Romance": 10749,
+            "Drama": 18
+        ]
+
+        do {
+            if genre == "All" {
+                movies = try await service.getMovies()
+            } else if let id = genreIDs[genre] {
+                movies = try await service.getMoviesByGenre(id: id)
+            }
+
+            errorMessage = ""
+        } catch {
+            errorMessage = "Could not load this genre."
+        }
+    }
+    func loadWatchlist() async {
+        do {
+            watchlist = try await service.getWatchlist()
+        } catch {
+            errorMessage = "Could not load watchlist."
+        }
     }
 }
+
 
 #Preview {
     ContentView()

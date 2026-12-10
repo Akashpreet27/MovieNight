@@ -2,7 +2,7 @@
 //  MovieNightApp.swift
 //  MovieNight
 //
-//  Created by Akashpreet Kaur on 11/30/26.
+//  Created by Akashpreet Kaur.
 //
 
 import SwiftUI
